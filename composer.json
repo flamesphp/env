@@ -1,0 +1,11 @@
+{
+  "name": "flamesphp/env",
+  "description": "Flames: Env",
+  "minimum-stability": "dev",
+  "prefer-stable": true,
+  "license": "MIT",
+  "require": {
+    "php": "^8.3"
+  }
+}
+
