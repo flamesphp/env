@@ -1,4 +1,6 @@
 <?php
+declare(strict_types=1);
+
 
 namespace Flames\Env;
 
@@ -13,6 +15,18 @@ class Parser {
      * @var array
      */
     protected $content = [];
+
+    /**
+     * Keys marked with #[Public] in the .env file.
+     *
+     * @var array<string, true>
+     */
+    protected $publicKeys = [];
+
+    /**
+     * When true, the next KEY=VALUE line is exposed to the client bundle.
+     */
+    protected bool $markNextPublic = false;
 
     /**
      * Parsing errors.
@@ -38,6 +52,8 @@ class Parser {
         // Reset.
         $this->line = 0;
         $this->content = [];
+        $this->publicKeys = [];
+        $this->markNextPublic = false;
         $this->errors = [];
 
         // Split the string into lines.
@@ -84,14 +100,28 @@ class Parser {
         return $this->errors;
     }
 
+    public function getPublicKeys(): array
+    {
+        return array_keys($this->publicKeys);
+    }
+
     /**
      * Parse a Dotenv file line
      *
      * @param string $line The line to parse
      */
     protected function parseLine($line) {
-        // Skip empty lines and comments.
-        if (empty($line) || preg_match('/^#/', $line)) {
+        if ($line === '') {
+            return;
+        }
+
+        if ($line === '#[Public]') {
+            $this->markNextPublic = true;
+            return;
+        }
+
+        // Skip comments.
+        if (preg_match('/^#/', $line)) {
             return;
         }
 
@@ -113,6 +143,7 @@ class Parser {
         // Parse quoted string value.
         if (preg_match('/^[\'"]/', $value)) {
             $this->content[$key] = $this->parseQuotedValue($value);
+            $this->markPublic($key);
             return;
         }
 
@@ -122,6 +153,17 @@ class Parser {
             $value = trim(substr($value, 0, $comment));
         }
         $this->content[$key] = $this->parseUnquotedValue($value);
+        $this->markPublic($key);
+    }
+
+    protected function markPublic(string $key): void
+    {
+        if (!$this->markNextPublic) {
+            return;
+        }
+
+        $this->publicKeys[$key] = true;
+        $this->markNextPublic = false;
     }
 
     /**
@@ -154,7 +196,7 @@ class Parser {
 
         // Value is numeric.
         if (is_numeric($value)) {
-            return (strpos($value, '.') !== false) ? (float) $value : (int) $value;
+            return (str_contains($value, '.')) ? (float) $value : (int) $value;
         }
 
         // Value is a simple string.
@@ -207,21 +249,20 @@ class Parser {
      * @param string $value  The line value
      * @return boolean       Has something been expanded
      */
-    protected function expandLineVariables($key, $value) {
-        // Value is an expandable variable.
-        if ($value === null) {
+    protected function expandLineVariables($key, mixed $value): bool {
+        if ($value === null || !is_string($value)) {
             return false;
         }
 
         if (preg_match('/^\$\{([A-Z][A-Z0-9_]*)\}$/', $value, $matches)) {
-            $this->content[$key] = isset($this->content[$matches[1]]) ? $this->content[$matches[1]] : null;
+            $this->content[$key] = $this->content[$matches[1]] ?? null;
             return true;
         }
 
         // Value contains expandable variables.
         if (preg_match_all('/\$\{([A-Z][A-Z0-9_]*)\}/', $value, $matches)) {
             foreach (array_combine($matches[0], $matches[1]) as $pattern => $var) {
-                $replace = isset($this->content[$var]) ? $this->content[$var] : '';
+                $replace = isset($this->content[$var]) ? (string) $this->content[$var] : '';
                 $value = str_replace($pattern, $replace, $value);
             }
 

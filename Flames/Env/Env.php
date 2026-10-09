@@ -1,17 +1,25 @@
 <?php
+declare(strict_types=1);
+
 
 namespace Flames\Env;
 
 use Flames\Collection\Arr;
-use Flames\Environment\Helpers;
 
 class Env
 {
     public static function get($key): mixed
     {
         $key = (string)$key;
-        if (empty($key)) {
+        if ($key === '') {
             return null;
+        }
+
+        if (defined('MODULE') && MODULE === 'CLIENT') {
+            $public = \Flames\Ready\ResetData::$data['.env.public'] ?? [];
+            if (!isset($public[$key])) {
+                return null;
+            }
         }
 
         $store = \Flames\Ready\ResetData::$data['.env'] ?? null;
@@ -25,7 +33,7 @@ class Env
     public static function set(mixed $key, mixed $value): void
     {
         $key = (string)$key;
-        if (empty($key) || !isset(\Flames\Ready\ResetData::$data['.env'])) {
+        if ($key === '' || !isset(\Flames\Ready\ResetData::$data['.env'])) {
             return;
         }
 
@@ -34,7 +42,7 @@ class Env
 
     public static function getAll(): Arr
     {
-        return Arr(\Flames\Ready\ResetData::$data['.env']);
+        return Arr(\Flames\Ready\ResetData::$data['.env'] ?? []);
     }
 
     public static function save(): void
@@ -42,7 +50,7 @@ class Env
         $path = ROOT_PATH . '.env';
         $raw  = str_replace(["\r\n", "\r"], "\n", file_get_contents($path));
 
-        $store       = Arr(\Flames\Ready\ResetData::$data['.env']) ?? Arr();
+        $store       = Arr(\Flames\Ready\ResetData::$data['.env'] ?? []) ?? Arr();
         $keys        = $store->getKeys()->toArray();
         $rewriteKeys = [];
         $mount       = '';
@@ -74,11 +82,20 @@ class Env
         $path = ROOT_PATH . '.env';
 
         if (!file_exists($path)) {
-            \Flames\Ready\ResetData::$data['.env'] = [];
+            \Flames\Ready\ResetData::$data['.env']        = [];
+            \Flames\Ready\ResetData::$data['.env.public'] = [];
             return;
         }
 
-        \Flames\Ready\ResetData::$data['.env'] = Parser::fromPath($path);
+        $parser = new Parser();
+        if (!$parser->parseFile($path)) {
+            $count  = count($parser->errors());
+            $errors = implode(' ', $parser->errors());
+            throw new \UnexpectedValueException("{$count} error(s) where detected while parsing dotenv. {$errors}");
+        }
+
+        \Flames\Ready\ResetData::$data['.env']        = $parser->get();
+        \Flames\Ready\ResetData::$data['.env.public'] = array_fill_keys($parser->getPublicKeys(), true);
     }
 
     protected static function formatValue(mixed $value): string
